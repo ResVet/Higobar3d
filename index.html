@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HiGoBar 3D</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg1:#f6e7cc;--bg2:#e8cfa5;--ink:#5a2c14;--chip:#b8572a}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden}
+body{background:radial-gradient(120% 90% at 50% 35%,var(--bg1),var(--bg2));color:var(--ink);font:17px/1.4 "Cormorant Garamond",Georgia,serif;transition:background .6s}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#c:active{cursor:grabbing}
+header{position:fixed;top:0;left:0;right:0;padding:18px max(4vw,16px);display:flex;justify-content:space-between;align-items:baseline;pointer-events:none}
+h1{margin:0;font-size:clamp(26px,4vw,38px);font-weight:700;letter-spacing:.01em}
+.sub{font-size:16px;opacity:.75}
+nav{position:fixed;left:50%;bottom:max(22px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:8px;padding:6px;border-radius:999px;background:rgba(255,255,255,.55);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 6px 24px rgba(0,0,0,.12)}
+nav button{font:700 17px "Cormorant Garamond",Georgia,serif;min-height:44px;padding:0 18px;border:0;border-radius:999px;background:transparent;color:var(--ink);cursor:pointer;transition:background .25s,color .25s}
+nav button[aria-pressed=true]{background:var(--chip);color:#fff}
+nav button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+#spin{min-width:44px;padding:0 14px;font-size:20px}
+#load{position:fixed;inset:0;display:grid;place-items:center;font-size:20px;transition:opacity .5s;pointer-events:none}
+@media(max-width:520px){nav button{padding:0 12px;font-size:16px}.sub{display:none}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.149.0/examples/jsm/"}}</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<header><h1>HiGoBar</h1><span class="sub">Fuel Your Day, One Bite at a Time</span></header>
+<div id="load">Memuat…</div>
+<nav>
+  <button data-f="original" aria-pressed="true">Original</button>
+  <button data-f="tiramisu" aria-pressed="false">Tiramisu</button>
+  <button data-f="matcha" aria-pressed="false">Matcha</button>
+  <button id="spin" aria-pressed="true" aria-label="Putar otomatis">⟳</button>
+</nav>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+{
+const FL={
+  original:{bg1:'#f8ead2',bg2:'#e6c99d',ink:'#5a2c14',chip:'#b8572a'},
+  tiramisu:{bg1:'#efe1cf',bg2:'#c9ab8a',ink:'#3e2615',chip:'#5e3b20'},
+  matcha:{bg1:'#eef3dc',bg2:'#c4d49a',ink:'#2f3d14',chip:'#4b6224'}
+};
+const canvas=document.getElementById('c');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.outputEncoding=THREE.sRGBEncoding;
+renderer.toneMapping=THREE.NoToneMapping;
+const scene=new THREE.Scene();
+const pm=new THREE.PMREMGenerator(renderer);
+scene.environment=pm.fromScene(new RoomEnvironment(),0.04).texture;
+const camera=new THREE.PerspectiveCamera(32,1,0.1,100);
+camera.position.set(0.6,0.7,6.4);
+const controls=new OrbitControls(camera,canvas);
+controls.enableDamping=true;controls.dampingFactor=0.08;controls.enablePan=false;
+controls.minDistance=2.4;controls.maxDistance=10;controls.target.set(0,0.05,0);
+controls.autoRotate=true;controls.autoRotateSpeed=1.6;
+
+scene.add(new THREE.HemisphereLight(0xffffff,0xd8c3a0,0.12));
+const key=new THREE.DirectionalLight(0xffffff,0.55);
+key.position.set(2.5,5,3.5);
+scene.add(key);
+const rim=new THREE.DirectionalLight(0xfff2e0,0.25);rim.position.set(-4,1.5,-3);scene.add(rim);
+
+const sc=document.createElement('canvas');sc.width=sc.height=256;{const x=sc.getContext('2d'),g=x.createRadialGradient(128,128,0,128,128,128);g.addColorStop(0,'rgba(40,20,5,.42)');g.addColorStop(.55,'rgba(40,20,5,.14)');g.addColorStop(1,'rgba(40,20,5,0)');x.fillStyle=g;x.fillRect(0,0,256,256);}
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(4.4,1.5),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(sc),transparent:true,depthWrite:false}));
+ground.rotation.x=-Math.PI/2;ground.position.y=-0.85;scene.add(ground);
+
+/* wrapper geometry: pillow body, tapered ends, crimped serrated seals */
+const L=3.42,W=1.0,T=0.30,SEAL=0.15,TAPER=0.16,NX=300,NY=140;
+const ss=t=>t*t*(3-2*t);
+function half(s){
+  const pos=[],uv=[],idx=[];
+  for(let i=0;i<=NX;i++){
+    const u=i/NX;let x=-L/2+u*L;const dx=L/2-Math.abs(x);
+    let k=dx<SEAL?0:dx<SEAL+TAPER?ss((dx-SEAL)/TAPER):1;
+    for(let j=0;j<=NY;j++){
+      const v=j/NY,y=-W/2+v*W,e=Math.abs(2*y/W);
+      const wid=1-0.06*(1-k);
+      const f=Math.pow(Math.max(0,1-Math.pow(e,2.6)),1/2.6);
+      let z=s*(T/2*k*f+0.004);
+      if(k<1){z+=0.012*(1-k)*Math.sin(y*95);}
+      z+=s*0.0035*k*f*Math.sin(x*21+y*6)*Math.sin(y*29+x*3);
+      let xx=x;
+      if(i===0||i===NX){const tri=Math.abs(((y*34)%1+1)%1-0.5)*2;xx=Math.sign(x)*(L/2-0.028*tri);}
+      pos.push(xx,y*wid,z);
+      uv.push(s>0?u:1-u,v);
+    }
+  }
+  for(let i=0;i<NX;i++)for(let j=0;j<NY;j++){
+    const a=i*(NY+1)+j,b=a+NY+1,c=b+1,d=a+1;
+    if(s>0)idx.push(a,b,d,b,c,d);else idx.push(a,d,b,b,d,c);
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  g.setIndex(idx);g.computeVertexNormals();return g;
+}
+const mat=()=>new THREE.MeshPhysicalMaterial({roughness:0.4,metalness:0,clearcoat:0.25,clearcoatRoughness:0.35,side:THREE.DoubleSide,envMapIntensity:0.45});
+const front=new THREE.Mesh(half(1),mat()),back=new THREE.Mesh(half(-1),mat());
+const bar=new THREE.Group();bar.add(front,back);
+bar.rotation.set(-0.12,0,0.04);scene.add(bar);
+
+const loader=new THREE.TextureLoader(),cache={},aniso=renderer.capabilities.getMaxAnisotropy();
+const tex=src=>cache[src]||(cache[src]=new Promise(r=>loader.load(src,t=>{t.encoding=THREE.sRGBEncoding;t.anisotropy=aniso;r(t);})));
+async function setFlavor(n){
+  const [f,b]=await Promise.all([tex(n+'_f.jpg'),tex(n+'_b.jpg')]);
+  front.material.map=f;back.material.map=b;front.material.needsUpdate=back.material.needsUpdate=true;
+  const p=FL[n],st=document.documentElement.style;
+  for(const k in p)st.setProperty('--'+k,p[k]);
+  document.querySelectorAll('nav [data-f]').forEach(btn=>btn.setAttribute('aria-pressed',btn.dataset.f===n));
+  document.getElementById('load').style.opacity=0;
+}
+document.querySelectorAll('nav [data-f]').forEach(btn=>btn.addEventListener('click',()=>setFlavor(btn.dataset.f)));
+const spin=document.getElementById('spin');
+spin.addEventListener('click',()=>{controls.autoRotate=!controls.autoRotate;spin.setAttribute('aria-pressed',controls.autoRotate);});
+if(matchMedia('(prefers-reduced-motion: reduce)').matches){controls.autoRotate=false;spin.setAttribute('aria-pressed',false);}
+setFlavor('original');['tiramisu','matcha'].forEach(n=>{tex(n+'_f.jpg');tex(n+'_b.jpg');});
+
+function resize(){
+  const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;
+  camera.fov=w<h*1.4?Math.min(78,2*Math.atan(Math.tan(19*Math.PI/180)*h/w)*180/Math.PI):32;camera.updateProjectionMatrix();
+}
+addEventListener('resize',resize);resize();
+const clock=new THREE.Clock();
+renderer.setAnimationLoop(()=>{
+  const t=clock.getElapsedTime();bar.position.y=0.05+Math.sin(t*1.2)*0.04;
+  controls.update();renderer.render(scene,camera);
+});
+}
+</script>
+</body>
+</html>
