@@ -21,6 +21,14 @@ nav button{font:700 17px "Cormorant Garamond",Georgia,serif;min-height:44px;padd
 nav button[aria-pressed=true]{background:var(--chip);color:#fff}
 nav button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 #spin{min-width:44px;padding:0 14px;font-size:20px}
+#dl{position:fixed;top:14px;right:max(4vw,16px);z-index:5}
+#dlb{font:700 17px "Cormorant Garamond",Georgia,serif;min-height:44px;padding:0 18px;border:0;border-radius:999px;background:var(--chip);color:#fff;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.15)}
+#menu{position:absolute;right:0;top:52px;display:none;flex-direction:column;min-width:210px;padding:6px;border-radius:16px;background:rgba(255,255,255,.92);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 10px 30px rgba(0,0,0,.18)}
+#menu.open{display:flex}
+#menu button{font:600 17px "Cormorant Garamond",Georgia,serif;text-align:left;min-height:44px;padding:0 14px;border:0;border-radius:10px;background:transparent;color:var(--ink);cursor:pointer}
+#menu button:hover{background:rgba(0,0,0,.06)}
+#menu button:disabled{opacity:.5}
+header .sub{margin-right:150px}
 #load{position:fixed;inset:0;display:grid;place-items:center;font-size:20px;transition:opacity .5s;pointer-events:none}
 @media(max-width:520px){nav button{padding:0 12px;font-size:16px}.sub{display:none}}
 </style>
@@ -29,6 +37,7 @@ nav button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 <body>
 <canvas id="c"></canvas>
 <header><h1>HiGoBar</h1><span class="sub">Fuel Your Day, One Bite at a Time</span></header>
+<div id="dl"><button id="dlb" aria-expanded="false">Download</button><div id="menu"><button data-d="png">Foto (PNG)</button><button data-d="vid">Video putar 360°</button><button data-d="glb">File 3D (.glb)</button></div></div>
 <div id="load">Memuat…</div>
 <nav>
   <button data-f="original" aria-pressed="true">Original</button>
@@ -40,14 +49,16 @@ nav button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
 {
+let cur='original',rec=null;
 const FL={
   original:{bg1:'#f8ead2',bg2:'#e6c99d',ink:'#5a2c14',chip:'#b8572a'},
   tiramisu:{bg1:'#efe1cf',bg2:'#c9ab8a',ink:'#3e2615',chip:'#5e3b20'},
   matcha:{bg1:'#eef3dc',bg2:'#c4d49a',ink:'#2f3d14',chip:'#4b6224'}
 };
 const canvas=document.getElementById('c');
-const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true});
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true,preserveDrawingBuffer:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));
 renderer.outputEncoding=THREE.sRGBEncoding;
 renderer.toneMapping=THREE.NoToneMapping;
@@ -109,6 +120,7 @@ bar.rotation.set(-0.12,0,0.04);scene.add(bar);
 const loader=new THREE.TextureLoader(),cache={},aniso=renderer.capabilities.getMaxAnisotropy();
 const tex=src=>cache[src]||(cache[src]=new Promise(r=>loader.load(src,t=>{t.encoding=THREE.sRGBEncoding;t.anisotropy=aniso;r(t);})));
 async function setFlavor(n){
+  if(rec)return;cur=n;
   const [f,b]=await Promise.all([tex(n+'_f.jpg'),tex(n+'_b.jpg')]);
   front.material.map=f;back.material.map=b;front.material.needsUpdate=back.material.needsUpdate=true;
   const p=FL[n],st=document.documentElement.style;
@@ -127,9 +139,31 @@ function resize(){
   camera.fov=w<h*1.4?Math.min(78,2*Math.atan(Math.tan(19*Math.PI/180)*h/w)*180/Math.PI):32;camera.updateProjectionMatrix();
 }
 addEventListener('resize',resize);resize();
+const save=(blob,name)=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);};
+const dlb=document.getElementById('dlb'),menu=document.getElementById('menu');
+dlb.addEventListener('click',()=>{const o=menu.classList.toggle('open');dlb.setAttribute('aria-expanded',o);});
+menu.addEventListener('click',async e=>{
+  const d=e.target.dataset.d;if(!d)return;menu.classList.remove('open');dlb.setAttribute('aria-expanded',false);
+  if(d==='png'){renderer.render(scene,camera);canvas.toBlob(b=>save(b,'HiGoBar-'+cur+'.png'),'image/png');}
+  if(d==='glb'){ground.visible=false;new GLTFExporter().parse(bar,r=>{ground.visible=true;save(new Blob([r],{type:'model/gltf-binary'}),'HiGoBar-'+cur+'.glb');},err=>{ground.visible=true;console.error(err);},{binary:true});}
+  if(d==='vid'){
+    if(rec)return;const types=['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm'];
+    const type=types.find(t=>window.MediaRecorder&&MediaRecorder.isTypeSupported(t));if(!type){dlb.textContent='Video tidak didukung';return;}
+    const p=FL[cur];scene.background=new THREE.Color(p.bg1);
+    const sv=camera.position.clone(),ar=controls.autoRotate;controls.autoRotate=false;
+    camera.position.set(0,0.7,6.4);controls.update();
+    const chunks=[],mr=new MediaRecorder(canvas.captureStream(30),{mimeType:type,videoBitsPerSecond:8e6});
+    mr.ondataavailable=ev=>ev.data.size&&chunks.push(ev.data);
+    mr.onstop=()=>{scene.background=null;camera.position.copy(sv);controls.autoRotate=ar;rec=null;bar.rotation.y=0;dlb.textContent='Download';dlb.disabled=false;
+      save(new Blob(chunks,{type}),'HiGoBar-'+cur+(type.includes('mp4')?'.mp4':'.webm'));};
+    rec={t0:performance.now(),dur:6000};dlb.textContent='Merekam…';dlb.disabled=true;mr.start();
+    setTimeout(()=>mr.stop(),rec.dur+150);
+  }
+});
 const clock=new THREE.Clock();
 renderer.setAnimationLoop(()=>{
   const t=clock.getElapsedTime();bar.position.y=0.05+Math.sin(t*1.2)*0.04;
+  if(rec){bar.rotation.y=Math.min(1,(performance.now()-rec.t0)/rec.dur)*Math.PI*2;}
   controls.update();renderer.render(scene,camera);
 });
 }
